@@ -15,24 +15,24 @@ from lvdm.models.samplers.ddim import DDIMSampler
 import torch.multiprocessing as mp
 
 def set_directory(args, prompt):
-    output_dir = f"results/videocraft_fifo/random_noise/{prompt}"
-    if args.eta != 0.0:
-        output_dir += f"/eta{args.eta}"
+    if args.output_dir is None:
+        output_dir = f"results/videocraft_v2_fifo/random_noise/{prompt[:100]}"
+        if args.eta != 1.0:
+            output_dir += f"/eta{args.eta}"
 
-    if args.new_video_length != 100:
-        output_dir += f"/{args.new_video_length}frames"
-    if args.lookahead_denoising:
-        output_dir = output_dir.replace(f"{prompt}", f"{prompt}/lookahead_denoising")
-    if args.num_partitions != 1:
-        output_dir = output_dir.replace(f"{prompt}", f"{prompt}/{args.num_partitions}partitions")
-    if args.video_length != 16:
-        output_dir = output_dir.replace(f"{prompt}", f"{prompt}/{args.video_length}frames")
+        if args.new_video_length != 100:
+            output_dir += f"/{args.new_video_length}frames"
+        if not args.lookahead_denoising:
+            output_dir = output_dir.replace(f"{prompt[:100]}", f"{prompt[:100]}/no_lookahead_denoising")
+        if args.num_partitions != 4:
+            output_dir = output_dir.replace(f"{prompt[:100]}", f"{prompt[:100]}/n={args.num_partitions}")
+        if args.video_length != 16:
+            output_dir = output_dir.replace(f"{prompt[:100]}", f"{prompt[:100]}/f={args.video_length}")
 
-    latents_dir = f"results/videocraft_fifo/latents/{args.num_inference_steps}steps/{prompt}/eta{args.eta}"
+    else:
+        output_dir = args.output_dir
 
-    if "v2" in args.ckpt_path:
-        output_dir = output_dir.replace("videocraft_fifo", "videocraft_v2_fifo")
-        latents_dir = latents_dir.replace("videocraft_fifo", "videocraft_v2_fifo")
+    latents_dir = f"results/videocraft_v2_fifo/latents/{args.num_inference_steps}steps/{prompt[:100]}/eta{args.eta}"
 
     print("The results will be saved in", output_dir)
     print("The latents will be saved in", latents_dir)
@@ -104,7 +104,16 @@ def main(args):
         video_frames = fifo_ddim_sampling(
             args, models, conds, noise_shape, ddim_samplers, args.unconditional_guidance_scale, output_dir=output_dir, latents_dir=latents_dir, save_frames=args.save_frames
         )
-        imageio.mimsave(output_dir+"/fifo.gif", video_frames[-args.new_video_length:], duration=100) 
+        if args.output_dir is None:
+            output_path = output_dir+"/fifo"
+        else:
+            output_path = output_dir+f"/{prompt[:100]}"
+
+        if args.use_mp4:
+            imageio.mimsave(output_path+".mp4", video_frames[-args.new_video_length:], fps=args.output_fps)
+        else:
+            imageio.mimsave(output_path+".gif", video_frames[-args.new_video_length:], duration=int(1000/args.output_fps)) 
+    
 
 
 if __name__ == "__main__":
@@ -121,12 +130,15 @@ if __name__ == "__main__":
     parser.add_argument("--rank", type=int, default=0, help="rank of the process(0~num_processes-1)")
     parser.add_argument("--height", type=int, default=320, help="height of the output video")
     parser.add_argument("--width", type=int, default=512, help="width of the output video")
-    parser.add_argument("--save_frames", action="store_true", default=True, help="save generated frames for each step")
+    parser.add_argument("--save_frames", action="store_true", default=False, help="save generated frames for each step")
     parser.add_argument("--fps", type=int, default=8)
     parser.add_argument("--unconditional_guidance_scale", type=float, default=12.0, help="prompt classifier-free guidance")
     parser.add_argument("--lookahead_denoising", "-ld", action="store_false", default=True, help="use lookahead denoising")
     parser.add_argument("--eta", "-e", type=float, default=1.0)
     parser.add_argument("--num_gpus", type=int, default=1, help="number of gpus")
+    parser.add_argument("--output_dir", type=str, default=None, help="custom output directory")
+    parser.add_argument("--use_mp4", action="store_true", default=False, help="use mp4 format for the output video")
+    parser.add_argument("--output_fps", type=int, default=10, help="fps of the output video")
 
     args = parser.parse_args()
 
